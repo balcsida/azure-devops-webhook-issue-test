@@ -1,0 +1,69 @@
+# Azure DevOps Pipeline — Webhook-triggered pipeline
+# Reproduces the intermittent webhook trigger bug described at:
+# https://developercommunity.visualstudio.com/t/Intermittent-Webhook-Issue:-Pipeline-Not/11016053
+#
+# Setup prerequisites:
+#   1. Create an "Incoming Webhook" service connection in Azure DevOps
+#      named "DeploymentNotificationsWebHookConnection".
+#   2. Point this pipeline YAML as the pipeline definition.
+#   3. The webhook expects a JSON body with a "name" field matching "qa-approval".
+
+trigger: none # Disable CI triggers — this pipeline is webhook-only
+pr: none
+
+resources:
+  webhooks:
+    - webhook: DeploymentNotificationsWebHook
+      connection: DeploymentNotificationsWebHookConnection
+      filters:
+        - path: name
+          value: qa-approval
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  webhookPayload: ${{ convertToJson(parameters.DeploymentNotificationsWebHook) }}
+
+stages:
+  - stage: WebhookDiagnostics
+    displayName: "Webhook Trigger Diagnostics"
+    jobs:
+      - job: LogTriggerMetadata
+        displayName: "Log trigger metadata"
+        steps:
+          - script: |
+              echo "=========================================="
+              echo " Pipeline triggered by webhook"
+              echo "=========================================="
+              echo ""
+              echo "Trigger timestamp (UTC) : $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+              echo "Build ID                : $(Build.BuildId)"
+              echo "Build Number            : $(Build.BuildNumber)"
+              echo "Source Branch           : $(Build.SourceBranch)"
+              echo "Reason                  : $(Build.Reason)"
+              echo ""
+              echo "--- Webhook Payload ---"
+              echo '$(webhookPayload)'
+              echo ""
+              echo "--- Extracted fields ---"
+              echo "name : ${{ parameters.DeploymentNotificationsWebHook.name }}"
+            displayName: "Print webhook trigger details"
+
+          - script: |
+              echo "If you see this output, the webhook successfully triggered the pipeline."
+              echo "When the bug occurs, this pipeline simply never starts despite HTTP 200."
+            displayName: "Confirm successful trigger"
+
+  - stage: SimulateDeploymentApproval
+    displayName: "Simulate QA Approval Gate"
+    dependsOn: WebhookDiagnostics
+    jobs:
+      - job: ApprovalGate
+        displayName: "Process qa-approval event"
+        steps:
+          - script: |
+              echo "Processing qa-approval webhook event..."
+              echo "In a real pipeline this stage would continue a deployment."
+              echo "Done."
+            displayName: "Handle approval"

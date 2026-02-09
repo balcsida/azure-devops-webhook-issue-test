@@ -1,0 +1,189 @@
+# GitHub Actions — Manual test harness for the Azure DevOps webhook bug
+# https://developercommunity.visualstudio.com/t/Intermittent-Webhook-Issue:-Pipeline-Not/11016053
+#
+# This workflow fires a configurable number of identical webhook requests at an
+# Azure DevOps Incoming Webhook endpoint, waits between each attempt, then
+# queries the Azure DevOps REST API to check whether a pipeline run was created
+# for each request.  Mismatches surface the intermittent-trigger bug.
+#
+# Required repository secrets:
+#   ADO_WEBHOOK_URL        — Full URL of the Incoming Webhook service connection
+#   ADO_PAT                — Azure DevOps Personal Access Token (Build Read scope)
+#   ADO_ORG                — Azure DevOps organisation name
+#   ADO_PROJECT            — Azure DevOps project name
+#   ADO_PIPELINE_ID        — Definition ID of the webhook-triggered pipeline
+
+name: "Test Azure DevOps Webhook Trigger"
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_count:
+        description: "Number of identical webhook requests to send"
+        required: true
+        default: "10"
+        type: string
+      delay_seconds:
+        description: "Seconds to wait between consecutive requests"
+        required: true
+        default: "30"
+        type: string
+      webhook_payload_name:
+        description: "Value for the 'name' field in the webhook JSON body"
+        required: true
+        default: "qa-approval"
+        type: string
+      settle_wait_seconds:
+        description: "Seconds to wait after all requests before checking runs"
+        required: true
+        default: "120"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  send-webhooks:
+    name: "Send webhook requests"
+    runs-on: ubuntu-latest
+    outputs:
+      request_timestamps: ${{ steps.fire.outputs.timestamps }}
+      total_sent: ${{ steps.fire.outputs.total_sent }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate inputs
+        run: |
+          if [ -z "${{ secrets.ADO_WEBHOOK_URL }}" ]; then
+            echo "::error::Secret ADO_WEBHOOK_URL is not set"
+            exit 1
+          fi
+
+      - name: Send webhook requests
+        id: fire
+        env:
+          ADO_WEBHOOK_URL: ${{ secrets.ADO_WEBHOOK_URL }}
+          REQUEST_COUNT: ${{ inputs.request_count }}
+          DELAY_SECONDS: ${{ inputs.delay_seconds }}
+          PAYLOAD_NAME: ${{ inputs.webhook_payload_name }}
+        run: |
+          set -euo pipefail
+
+          timestamps=()
+          sent=0
+
+          for i in $(seq 1 "$REQUEST_COUNT"); do
+            ts=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+            echo "[$ts] Sending request $i / $REQUEST_COUNT ..."
+
+            payload=$(jq -n --arg name "$PAYLOAD_NAME" --arg seq "$i" --arg ts "$ts" \
+              '{ name: $name, sequence: ($seq | tonumber), sent_at: $ts }')
+
+            http_code=$(curl -s -o /tmp/response_body.txt -w '%{http_code}' \
+              -X POST "$ADO_WEBHOOK_URL" \
+              -H "Content-Type: application/json" \
+              -d "$payload")
+
+            body=$(cat /tmp/response_body.txt)
+            echo "  HTTP $http_code — $body"
+
+            timestamps+=("$ts")
+            sent=$((sent + 1))
+
+            if [ "$http_code" -eq 429 ]; then
+              echo "::warning::Received HTTP 429 (rate limited) on request $i"
+            elif [ "$http_code" -ne 200 ]; then
+              echo "::warning::Received HTTP $http_code on request $i"
+            fi
+
+            if [ "$i" -lt "$REQUEST_COUNT" ]; then
+              echo "  Waiting ${DELAY_SECONDS}s before next request..."
+              sleep "$DELAY_SECONDS"
+            fi
+          done
+
+          # Export outputs
+          echo "total_sent=$sent" >> "$GITHUB_OUTPUT"
+          # Store timestamps as JSON array
+          printf -v joined '"%s",' "${timestamps[@]}"
+          echo "timestamps=[${joined%,}]" >> "$GITHUB_OUTPUT"
+
+          echo ""
+          echo "=========================================="
+          echo " Sent $sent webhook requests"
+          echo "=========================================="
+
+  check-runs:
+    name: "Verify pipeline runs"
+    runs-on: ubuntu-latest
+    needs: send-webhooks
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Wait for pipelines to settle
+        run: |
+          echo "Waiting ${{ inputs.settle_wait_seconds }}s for Azure DevOps to process all webhooks..."
+          sleep ${{ inputs.settle_wait_seconds }}
+
+      - name: Query Azure DevOps pipeline runs
+        id: check
+        env:
+          ADO_PAT: ${{ secrets.ADO_PAT }}
+          ADO_ORG: ${{ secrets.ADO_ORG }}
+          ADO_PROJECT: ${{ secrets.ADO_PROJECT }}
+          ADO_PIPELINE_ID: ${{ secrets.ADO_PIPELINE_ID }}
+          TOTAL_SENT: ${{ needs.send-webhooks.outputs.total_sent }}
+          TIMESTAMPS: ${{ needs.send-webhooks.outputs.request_timestamps }}
+        run: |
+          set -euo pipefail
+
+          echo "Querying pipeline runs for definition $ADO_PIPELINE_ID ..."
+          echo ""
+
+          # Fetch recent runs (last 50) for the pipeline
+          api_url="https://dev.azure.com/${ADO_ORG}/${ADO_PROJECT}/_apis/build/builds?definitions=${ADO_PIPELINE_ID}&\$top=50&reasonFilter=trigger&api-version=7.1"
+
+          runs_json=$(curl -s -u ":${ADO_PAT}" "$api_url")
+
+          total_runs=$(echo "$runs_json" | jq '.count')
+          echo "Total recent runs returned by API: $total_runs"
+          echo "Total webhook requests sent:       $TOTAL_SENT"
+          echo ""
+
+          # Print each run's details
+          echo "--- Recent Pipeline Runs ---"
+          echo "$runs_json" | jq -r '.value[] | "  Run \(.id) | Status: \(.status) | Result: \(.result // "in_progress") | Queued: \(.queueTime) | Reason: \(.reason)"'
+          echo ""
+
+          # Determine time window: first timestamp minus 1 minute
+          first_ts=$(echo "$TIMESTAMPS" | jq -r '.[0]')
+          echo "First webhook sent at: $first_ts"
+
+          # Count runs queued after the first webhook was sent
+          runs_in_window=$(echo "$runs_json" | jq --arg since "$first_ts" \
+            '[.value[] | select(.queueTime >= $since)] | length')
+
+          echo "Pipeline runs created since first webhook: $runs_in_window"
+          echo ""
+
+          # Verdict
+          echo "=========================================="
+          if [ "$runs_in_window" -eq "$TOTAL_SENT" ]; then
+            echo " PASS: All $TOTAL_SENT webhook requests triggered a pipeline run."
+          elif [ "$runs_in_window" -eq 0 ]; then
+            echo " FAIL: None of the $TOTAL_SENT webhook requests triggered a pipeline run!"
+            echo "       This reproduces the intermittent webhook bug."
+          else
+            missed=$((TOTAL_SENT - runs_in_window))
+            echo " PARTIAL FAIL: $runs_in_window / $TOTAL_SENT requests triggered a run."
+            echo "               $missed request(s) were silently dropped (HTTP 200 but no run)."
+            echo "               This reproduces the intermittent webhook bug."
+          fi
+          echo "=========================================="
+
+          # Fail the job when there is a mismatch
+          if [ "$runs_in_window" -ne "$TOTAL_SENT" ]; then
+            echo ""
+            echo "::error::Webhook trigger mismatch — $runs_in_window runs vs $TOTAL_SENT requests"
+            exit 1
+          fi
