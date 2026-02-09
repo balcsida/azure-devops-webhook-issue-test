@@ -11,6 +11,9 @@ webhook endpoint responds with **HTTP 200**.  Resending the exact same request
 later triggers the pipeline successfully.  No HTTP 429 or error response is ever
 returned — the request is silently dropped.
 
+> **🔒 Security:** All webhook requests are secured with HMAC-SHA256 signatures.
+> See [SECURITY.md](SECURITY.md) for setup and best practices.
+
 ## Repository Contents
 
 | Path | Description |
@@ -18,6 +21,8 @@ returned — the request is silently dropped.
 | `.azuredevops/webhook-triggered-pipeline.yml` | Azure DevOps pipeline YAML with a webhook resource and filter (`name == qa-approval`). Import this into Azure Pipelines. |
 | `.github/workflows/test-webhook-trigger.yml` | GitHub Actions workflow (manual `workflow_dispatch`) that sends N webhook requests and verifies whether each one produced a pipeline run. |
 | `scripts/test-webhook.sh` | Standalone Bash script for the same test — usable from any CI or local machine. |
+| `scripts/verify-signature.sh` | HMAC-SHA256 signature verification utility for validating webhook authenticity. |
+| `SECURITY.md` | Comprehensive security guide covering HMAC signatures, secret management, and best practices. |
 
 ## Setup
 
