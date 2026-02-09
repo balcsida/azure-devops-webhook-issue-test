@@ -7,6 +7,7 @@
 #
 # Usage:
 #   export ADO_WEBHOOK_URL="https://dev.azure.com/<org>/_apis/public/distributedtask/webhooks/<name>?api-version=6.0-preview"
+#   export ADO_WEBHOOK_SECRET="<shared-secret-for-hmac>"
 #   export ADO_PAT="<your-personal-access-token>"
 #   export ADO_ORG="<org>"
 #   export ADO_PROJECT="<project>"
@@ -23,7 +24,7 @@ DELAY_SECONDS="${2:-30}"
 SETTLE_WAIT="${3:-120}"
 PAYLOAD_NAME="qa-approval"
 
-for var in ADO_WEBHOOK_URL ADO_PAT ADO_ORG ADO_PROJECT ADO_PIPELINE_ID; do
+for var in ADO_WEBHOOK_URL ADO_WEBHOOK_SECRET ADO_PAT ADO_ORG ADO_PROJECT ADO_PIPELINE_ID; do
   if [ -z "${!var:-}" ]; then
     echo "ERROR: Required environment variable $var is not set." >&2
     exit 1
@@ -57,9 +58,13 @@ for i in $(seq 1 "$REQUEST_COUNT"); do
     --arg ts "$ts" \
     '{ name: $name, sequence: ($seq | tonumber), sent_at: $ts }')
 
+  # Generate HMAC-SHA256 signature
+  signature=$(echo -n "$payload" | openssl dgst -sha256 -hmac "$ADO_WEBHOOK_SECRET" | sed 's/^.* //')
+
   http_code=$(curl -s -o /tmp/webhook_resp.txt -w '%{http_code}' \
     -X POST "$ADO_WEBHOOK_URL" \
     -H "Content-Type: application/json" \
+    -H "X-Hub-Signature-256: sha256=$signature" \
     -d "$payload")
 
   body=$(cat /tmp/webhook_resp.txt)
