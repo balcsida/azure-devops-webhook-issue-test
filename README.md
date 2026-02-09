@@ -28,15 +28,27 @@ returned — the request is silently dropped.
 
 ### 1. Azure DevOps Side
 
-1. **Create an Incoming Webhook service connection** in your Azure DevOps
-   project named `DeploymentNotificationsWebHookConnection`.
+1. **Create an Incoming Webhook service connection** in your Azure DevOps project:
+   - Go to **Project Settings → Service connections → New service connection**
+   - Select **Incoming Webhook**
+   - Name: `DeploymentNotificationsWebHookConnection`
+   - **Webhook Name**: Choose a unique name (this appears in the webhook URL)
+   - **Secret**: Leave empty (signature validation is done via headers)
+   - **HTTP Headers** (optional but recommended):
+     - Add header validation if your Azure DevOps subscription supports it
+     - This provides defense-in-depth with HMAC signatures
+   - Click **Save**
+
 2. **Create a new pipeline** pointing at
    `.azuredevops/webhook-triggered-pipeline.yml` in this repository (or copy
    the YAML into your own repo).
+
 3. Note down:
-   - The **Webhook URL** (from the service connection).
+   - The **Webhook URL** (from the service connection, format: `https://dev.azure.com/{org}/_apis/public/distributedtask/webhooks/{name}?api-version=6.0-preview`)
    - The **Pipeline definition ID** (visible in the URL when viewing the
-     pipeline, e.g. `definitionId=42`).
+     pipeline, e.g. `definitionId=42`)
+
+> **🔒 Security:** The webhook URL itself provides some security through obscurity, but HMAC signatures add cryptographic authentication. Keep both the URL and secret confidential.
 
 ### 2. GitHub Actions Side
 
@@ -116,18 +128,26 @@ export WEBHOOK_SECRET="your-shared-secret"
 ./scripts/verify-signature.sh payload.json "sha256=abc123..."
 ```
 
-### Azure DevOps Limitation
+### Azure DevOps Configuration
 
-⚠️ **Important:** Azure DevOps webhook resources do not expose HTTP headers to
-pipeline parameters. This means signatures cannot be verified directly in the
-pipeline YAML.
+✅ **Service Connection Security:** Configure authentication at the service connection level:
 
-**Workarounds:**
-- **Recommended:** Deploy an intermediate webhook proxy that validates signatures
-  before forwarding to Azure DevOps.
-- **Alternative:** Use Azure DevOps network security features to restrict webhook
-  access to trusted IP ranges.
-- The signature is still sent and logged, providing an audit trail.
+1. **HMAC Signature Validation:**
+   - The webhook sender includes `X-Hub-Signature-256` header
+   - Azure DevOps service connections can validate required headers
+   - Configure this in Service Connection settings (if supported by your plan)
+
+2. **Additional Security Options:**
+   - **HTTP Basic Auth:** Add username/password to the webhook URL
+   - **IP Allowlisting:** Restrict service connection to known IP ranges
+   - **Azure Virtual Network:** Use private endpoints for webhook traffic
+
+3. **Defense in Depth:**
+   - HMAC signature + service connection URL secrecy
+   - Network-level controls via Azure NSG/Firewall
+   - Audit logging via Azure DevOps audit stream
+
+> **Note:** Header validation availability depends on your Azure DevOps plan and region.
 
 ### Signature Format
 

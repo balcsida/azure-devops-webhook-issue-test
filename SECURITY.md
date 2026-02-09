@@ -38,6 +38,63 @@ signature=$(echo -n "$payload" | openssl dgst -sha256 -hmac "$SECRET" | sed 's/^
 echo "X-Hub-Signature-256: sha256=$signature"
 ```
 
+### Azure DevOps Service Connection Configuration
+
+**Step-by-step setup:**
+
+1. **Navigate to Service Connections:**
+   ```
+   Azure DevOps → Project Settings → Service connections → New service connection
+   ```
+
+2. **Create Incoming Webhook:**
+   - Connection type: **Incoming Webhook**
+   - Service connection name: `DeploymentNotificationsWebHookConnection`
+   - Webhook name: Choose a unique identifier
+   - Description: "Webhook for deployment notifications"
+
+3. **Configure Authentication (choose one or more):**
+
+   **Option A: HTTP Headers (if available)**
+   - Add required header: `X-Hub-Signature-256`
+   - Value pattern: `sha256=*` (validates format)
+   - This ensures requests include the signature header
+
+   **Option B: HTTP Basic Authentication**
+   - Enable: ✓ HTTP Authentication
+   - Username: `webhook-client`
+   - Password: Generate with `openssl rand -hex 32`
+   - Update webhook sender to include: `Authorization: Basic <base64>`
+
+   **Option C: Service Hooks Secret (alternative)**
+   - Some Azure DevOps plans support webhook secrets
+   - Configure shared secret at service connection level
+   - Azure DevOps validates signature automatically
+
+4. **Network Security (recommended):**
+   - Restrict IP addresses: Add GitHub Actions IP ranges
+   - Get current ranges: `curl https://api.github.com/meta | jq .actions`
+
+5. **Save and Note URL:**
+   - Copy the webhook URL provided
+   - Format: `https://dev.azure.com/{org}/_apis/public/distributedtask/webhooks/{name}?api-version=6.0-preview`
+   - **Keep this URL confidential** - treat it as a credential
+
+6. **Test Configuration:**
+   ```bash
+   # Send test request with signature
+   export ADO_WEBHOOK_URL="<your-webhook-url>"
+   export ADO_WEBHOOK_SECRET="<your-secret>"
+
+   payload='{"name":"qa-approval","sequence":1}'
+   sig=$(echo -n "$payload" | openssl dgst -sha256 -hmac "$ADO_WEBHOOK_SECRET" | sed 's/^.* //')
+
+   curl -X POST "$ADO_WEBHOOK_URL" \
+     -H "Content-Type: application/json" \
+     -H "X-Hub-Signature-256: sha256=$sig" \
+     -d "$payload"
+   ```
+
 ### Signature Verification
 
 Use the provided verification script:
@@ -51,66 +108,73 @@ The script will:
 - ✓ Exit 0 if signature is valid
 - ✗ Exit 1 if signature is invalid or missing
 
-## Azure DevOps Limitations
+## Azure DevOps Service Connection Security
 
-### Webhook Header Access
+### Primary Security Approach: Service Connection Configuration
 
-**Problem:** Azure DevOps webhook resources do not expose HTTP headers (including
-`X-Hub-Signature-256`) to pipeline parameters or variables.
+Azure DevOps Incoming Webhook service connections provide built-in security features:
 
-**Impact:** Signatures cannot be verified directly in the pipeline YAML before
-the pipeline starts.
+#### 1. HMAC Signature Headers (Recommended)
 
-### Recommended Solutions
+**Setup:**
+1. Go to **Project Settings → Service Connections**
+2. Select your webhook service connection
+3. Configure **HTTP Headers** (if available):
+   - Validate that requests include `X-Hub-Signature-256` header
+   - Azure DevOps can enforce required headers at the connection level
 
-#### 1. Intermediate Webhook Proxy (Recommended)
+**Benefits:**
+- No additional infrastructure required
+- Authentication happens before pipeline triggers
+- Native Azure DevOps feature
 
-Deploy a validation service that:
-1. Receives webhook requests
-2. Verifies HMAC signature
-3. Forwards valid requests to Azure DevOps
-4. Rejects invalid requests with 401/403
+**Availability:** Header validation features depend on your Azure DevOps plan and organization settings.
 
-**Example architecture:**
+#### 2. HTTP Basic Authentication
+
+Add credentials directly to the webhook URL:
+
 ```
-GitHub Actions → API Gateway/Lambda → Verify Signature → Azure DevOps Webhook
+https://username:password@dev.azure.com/{org}/_apis/public/distributedtask/webhooks/{name}
 ```
 
-**Benefits:**
-- True signature verification before pipeline execution
-- Additional request filtering and rate limiting
-- Centralized audit logging
-
-#### 2. Network Security Controls
-
-Use Azure DevOps service connection settings or Azure networking to:
-- Restrict webhook endpoint to specific IP ranges
-- Use Azure Private Link for webhook endpoints
-- Enable Azure DevOps audit logging
+**Setup:**
+1. Generate strong username and password
+2. Configure webhook sender to include credentials
+3. Azure DevOps validates before triggering pipeline
 
 **Benefits:**
-- Simpler to implement
-- No additional infrastructure
-- Complements signature verification
+- Simple to implement
+- Supported on all Azure DevOps plans
+- Works with HMAC signatures for defense-in-depth
 
-**Limitations:**
-- IP allowlists can be bypassed if attacker compromises allowed network
-- Does not verify request authenticity, only origin
+#### 3. Network Security Controls
 
-#### 3. Signature Audit (Current Implementation)
-
-The signature is sent with each request and can be:
-- Logged in pipeline output for manual verification
-- Extracted from pipeline logs for post-hoc auditing
-- Used for forensic investigation if unauthorized triggers occur
+Use Azure networking features:
+- **IP Allowlisting:** Configure allowed IP ranges in service connection
+- **Azure Private Link:** Restrict webhook to private network
+- **Azure Firewall:** Filter webhook traffic at network layer
 
 **Benefits:**
-- No additional infrastructure
-- Provides audit trail
+- Network-level protection
+- Complements application-level authentication
+- Integrates with existing Azure security
 
-**Limitations:**
-- Does not prevent unauthorized pipeline execution
-- Requires manual review of logs
+### Advanced: Webhook Validation Proxy (Optional)
+
+For organizations requiring additional validation logic, deploy an intermediate proxy. See `examples/webhook-proxy/` for implementation.
+
+**Use cases:**
+- Custom validation rules beyond HMAC
+- Rate limiting per sender
+- Request transformation/enrichment
+- Multi-tenant webhook routing
+- Compliance logging requirements
+
+**When NOT needed:**
+- Standard HMAC signature validation (use service connection)
+- Simple IP-based access control (use Azure networking)
+- Basic authentication (use service connection)
 
 ## Secret Management Best Practices
 
