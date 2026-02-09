@@ -22,9 +22,13 @@ returned — the request is silently dropped.
 | `.github/workflows/test-webhook-trigger.yml` | GitHub Actions workflow (manual `workflow_dispatch`) that sends N webhook requests and verifies whether each one produced a pipeline run. |
 | `scripts/test-webhook.sh` | Standalone Bash script for the same test — usable from any CI or local machine. |
 | `scripts/verify-signature.sh` | HMAC-SHA256 signature verification utility for validating webhook authenticity. |
+| `docs/SETUP.md` | **⭐ Step-by-step setup guide** for configuring Azure DevOps webhooks with HMAC security. |
 | `SECURITY.md` | Comprehensive security guide covering HMAC signatures, secret management, and best practices. |
+| `examples/webhook-proxy/` | Optional: Advanced webhook validation proxy for custom validation logic. |
 
 ## Setup
+
+> **📖 Quick Start:** See [docs/SETUP.md](docs/SETUP.md) for a detailed step-by-step setup guide with security configuration.
 
 ### 1. Azure DevOps Side
 
