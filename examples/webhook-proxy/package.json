@@ -1,0 +1,22 @@
+{
+  "name": "webhook-validation-proxy",
+  "version": "1.0.0",
+  "description": "HMAC signature validation proxy for Azure DevOps webhooks",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "LOG_LEVEL=debug node server.js"
+  },
+  "keywords": [
+    "webhook",
+    "hmac",
+    "azure-devops",
+    "validation",
+    "proxy"
+  ],
+  "author": "",
+  "license": "MIT",
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

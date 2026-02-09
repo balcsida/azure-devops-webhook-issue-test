@@ -3,10 +3,15 @@
 # https://developercommunity.visualstudio.com/t/Intermittent-Webhook-Issue:-Pipeline-Not/11016053
 #
 # Setup prerequisites:
-#   1. Create an "Incoming Webhook" service connection in Azure DevOps
-#      named "DeploymentNotificationsWebHookConnection".
+#   1. Create an "Incoming Webhook" service connection in Azure DevOps:
+#      - Name: "DeploymentNotificationsWebHookConnection"
+#      - Configure HTTP headers for signature verification:
+#        • Header name: X-Hub-Signature-256
+#        • Header value: (leave empty - will be validated against signature)
+#      - Optionally add HTTP basic authentication for additional security
 #   2. Point this pipeline YAML as the pipeline definition.
 #   3. The webhook expects a JSON body with a "name" field matching "qa-approval".
+#   4. All webhook requests must include X-Hub-Signature-256 header with HMAC-SHA256 signature.
 
 trigger: none # Disable CI triggers — this pipeline is webhook-only
 pr: none
