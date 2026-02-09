@@ -40,10 +40,17 @@ Add the following **repository secrets**:
 | Secret | Value |
 |---|---|
 | `ADO_WEBHOOK_URL` | Full incoming webhook URL |
+| `ADO_WEBHOOK_SECRET` | Shared secret for HMAC-SHA256 signature (generate a strong random string) |
 | `ADO_PAT` | Azure DevOps PAT with **Build → Read** scope |
 | `ADO_ORG` | Azure DevOps organisation name |
 | `ADO_PROJECT` | Azure DevOps project name |
 | `ADO_PIPELINE_ID` | Pipeline definition ID |
+
+**Generate a webhook secret:**
+```bash
+# Generate a secure random secret (32 bytes)
+openssl rand -hex 32
+```
 
 ### 3. Running the Test
 
@@ -62,6 +69,7 @@ Add the following **repository secrets**:
 
 ```bash
 export ADO_WEBHOOK_URL="https://dev.azure.com/..."
+export ADO_WEBHOOK_SECRET="your-shared-secret"
 export ADO_PAT="your-pat"
 export ADO_ORG="your-org"
 export ADO_PROJECT="your-project"
@@ -80,6 +88,48 @@ export ADO_PIPELINE_ID="42"
 - **PARTIAL FAIL** — Some requests were silently dropped (HTTP 200 but no run).
   This reproduces the bug.
 - **FAIL** — None of the requests triggered a run.
+
+## Security — HMAC Signature Verification
+
+All webhook requests are now signed with **HMAC-SHA256** to prevent unauthorized
+triggers. Each request includes an `X-Hub-Signature-256` header containing the
+signature.
+
+### How It Works
+
+1. **Sender** generates HMAC-SHA256 signature of the JSON payload using the
+   shared secret.
+2. **Sender** includes signature in `X-Hub-Signature-256: sha256=<hash>` header.
+3. **Receiver** should verify the signature before processing the webhook.
+
+### Verifying Signatures
+
+Use the included verification script:
+
+```bash
+export WEBHOOK_SECRET="your-shared-secret"
+./scripts/verify-signature.sh payload.json "sha256=abc123..."
+```
+
+### Azure DevOps Limitation
+
+⚠️ **Important:** Azure DevOps webhook resources do not expose HTTP headers to
+pipeline parameters. This means signatures cannot be verified directly in the
+pipeline YAML.
+
+**Workarounds:**
+- **Recommended:** Deploy an intermediate webhook proxy that validates signatures
+  before forwarding to Azure DevOps.
+- **Alternative:** Use Azure DevOps network security features to restrict webhook
+  access to trusted IP ranges.
+- The signature is still sent and logged, providing an audit trail.
+
+### Signature Format
+
+The signature header follows GitHub's convention:
+```
+X-Hub-Signature-256: sha256=<hex-encoded-hmac>
+```
 
 ## Workarounds Mentioned in the Community Thread
 
