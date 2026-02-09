@@ -7,6 +7,8 @@
 #      named "DeploymentNotificationsWebHookConnection".
 #   2. Point this pipeline YAML as the pipeline definition.
 #   3. The webhook expects a JSON body with a "name" field matching "qa-approval".
+#   4. Create a pipeline variable named "WEBHOOK_SECRET" (mark as secret) containing
+#      the shared HMAC secret for signature verification.
 
 trigger: none # Disable CI triggers — this pipeline is webhook-only
 pr: none
@@ -32,6 +34,27 @@ stages:
       - job: LogTriggerMetadata
         displayName: "Log trigger metadata"
         steps:
+          - script: |
+              echo "=========================================="
+              echo " Verifying HMAC-SHA256 Signature"
+              echo "=========================================="
+
+              # Extract signature from webhook headers
+              # Note: Azure DevOps doesn't expose webhook headers to pipeline parameters
+              # This is a limitation - signature verification must be done externally
+              # or via an intermediate validation service
+
+              echo "WARNING: Azure DevOps webhook resources do not expose HTTP headers"
+              echo "         to pipeline parameters. HMAC signature cannot be verified"
+              echo "         directly in the pipeline."
+              echo ""
+              echo "Recommended approach:"
+              echo "  1. Use an intermediate webhook proxy/validator"
+              echo "  2. Validate signature before forwarding to Azure DevOps"
+              echo "  3. Or restrict webhook URL access via network security"
+              echo ""
+            displayName: "HMAC signature verification note"
+
           - script: |
               echo "=========================================="
               echo " Pipeline triggered by webhook"
