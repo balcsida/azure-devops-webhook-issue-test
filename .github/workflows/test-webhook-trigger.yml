@@ -26,7 +26,7 @@ on:
       delay_seconds:
         description: "Seconds to wait between consecutive requests"
         required: true
-        default: "30"
+        default: "5"
         type: string
       webhook_payload_name:
         description: "Value for the 'name' field in the webhook JSON body"
@@ -36,7 +36,7 @@ on:
       settle_wait_seconds:
         description: "Seconds to wait after all requests before checking runs"
         required: true
-        default: "120"
+        default: "30"
         type: string
 
 permissions:
