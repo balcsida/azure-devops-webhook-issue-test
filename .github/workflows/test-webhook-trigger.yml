@@ -8,6 +8,7 @@
 #
 # Required repository secrets:
 #   ADO_WEBHOOK_URL        — Full URL of the Incoming Webhook service connection
+#   ADO_WEBHOOK_SECRET     — Shared secret for HMAC-SHA256 signature verification
 #   ADO_PAT                — Azure DevOps Personal Access Token (Build Read scope)
 #   ADO_ORG                — Azure DevOps organisation name
 #   ADO_PROJECT            — Azure DevOps project name
@@ -58,11 +59,16 @@ jobs:
             echo "::error::Secret ADO_WEBHOOK_URL is not set"
             exit 1
           fi
+          if [ -z "${{ secrets.ADO_WEBHOOK_SECRET }}" ]; then
+            echo "::error::Secret ADO_WEBHOOK_SECRET is not set"
+            exit 1
+          fi
 
       - name: Send webhook requests
         id: fire
         env:
           ADO_WEBHOOK_URL: ${{ secrets.ADO_WEBHOOK_URL }}
+          ADO_WEBHOOK_SECRET: ${{ secrets.ADO_WEBHOOK_SECRET }}
           REQUEST_COUNT: ${{ inputs.request_count }}
           DELAY_SECONDS: ${{ inputs.delay_seconds }}
           PAYLOAD_NAME: ${{ inputs.webhook_payload_name }}
@@ -79,9 +85,13 @@ jobs:
             payload=$(jq -n --arg name "$PAYLOAD_NAME" --arg seq "$i" --arg ts "$ts" \
               '{ name: $name, sequence: ($seq | tonumber), sent_at: $ts }')
 
+            # Generate HMAC-SHA256 signature
+            signature=$(echo -n "$payload" | openssl dgst -sha256 -hmac "$ADO_WEBHOOK_SECRET" | sed 's/^.* //')
+
             http_code=$(curl -s -o /tmp/response_body.txt -w '%{http_code}' \
               -X POST "$ADO_WEBHOOK_URL" \
               -H "Content-Type: application/json" \
+              -H "X-Hub-Signature-256: sha256=$signature" \
               -d "$payload")
 
             body=$(cat /tmp/response_body.txt)
