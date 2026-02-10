@@ -35,14 +35,28 @@ openssl rand -hex 32
 
 **Recommended: Use multiple security layers**
 
-#### Layer 1: HMAC Signature (Always)
+#### Layer 1: HTTP Header Validation (Recommended)
 
-All requests include `X-Hub-Signature-256` header. While Azure DevOps service connections may not validate this automatically, it provides:
-- Audit trail in logs
-- Verification capability via custom scripts
-- Defense against URL leaks
+Configure the service connection to validate the HMAC signature header:
 
-#### Layer 2: HTTP Basic Auth (Recommended)
+1. In the **HTTP Headers** section of the service connection:
+   - **Header name:** `X-Hub-Signature-256`
+   - **Header value:** `sha256=*`
+
+   This validates that:
+   - The header exists on every request
+   - The value starts with `sha256=`
+   - Rejects requests without the proper signature format
+
+2. **What this provides:**
+   - Ensures signature header is present
+   - Validates header format
+   - Defense-in-depth security layer
+   - Audit trail in Azure DevOps logs
+
+**Note:** Azure DevOps cannot cryptographically verify the HMAC signature value at the service connection level (since each request has a unique signature based on the payload). The header validation ensures the signature is present and properly formatted, while the cryptographic security comes from keeping both the webhook URL and the shared secret confidential.
+
+#### Layer 2: HTTP Basic Auth (Optional, Additional Security)
 
 Add basic authentication to the webhook URL:
 

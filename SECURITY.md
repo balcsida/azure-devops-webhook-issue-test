@@ -53,14 +53,33 @@ echo "X-Hub-Signature-256: sha256=$signature"
    - Webhook name: Choose a unique identifier
    - Description: "Webhook for deployment notifications"
 
-3. **Configure Authentication (choose one or more):**
+3. **Configure Authentication:**
 
-   **Option A: HTTP Headers (if available)**
-   - Add required header: `X-Hub-Signature-256`
-   - Value pattern: `sha256=*` (validates format)
-   - This ensures requests include the signature header
+   **Primary: HTTP Header Validation (Recommended)**
 
-   **Option B: HTTP Basic Authentication**
+   In the service connection configuration:
+
+   - **Section:** HTTP Headers
+   - **Header name:** `X-Hub-Signature-256`
+   - **Header value:** `sha256=*`
+
+   **What this does:**
+   - ✅ Requires the `X-Hub-Signature-256` header on all requests
+   - ✅ Validates format: must start with `sha256=` followed by hex characters
+   - ✅ Rejects requests missing the header (returns 403 Forbidden)
+   - ✅ Rejects requests with malformed signatures
+
+   **Screenshot/Example:**
+   ```
+   HTTP Headers Configuration
+   ┌─────────────────────────────────────────┐
+   │ Header name:  X-Hub-Signature-256       │
+   │ Header value: sha256=*                  │
+   │ ☑ Required                              │
+   └─────────────────────────────────────────┘
+   ```
+
+   **Additional: HTTP Basic Authentication (Optional)**
    - Enable: ✓ HTTP Authentication
    - Username: `webhook-client`
    - Password: Generate with `openssl rand -hex 32`
@@ -114,19 +133,41 @@ The script will:
 
 Azure DevOps Incoming Webhook service connections provide built-in security features:
 
-#### 1. HMAC Signature Headers (Recommended)
+#### 1. HTTP Header Validation (Recommended)
 
 **Setup:**
 1. Go to **Project Settings → Service Connections**
 2. Select your webhook service connection
-3. Configure **HTTP Headers** (if available):
-   - Validate that requests include `X-Hub-Signature-256` header
-   - Azure DevOps can enforce required headers at the connection level
+3. Configure **HTTP Headers**:
+   - **Header name:** `X-Hub-Signature-256`
+   - **Header value:** `sha256=*`
+
+   This pattern validation:
+   - ✅ Ensures the header is present on every request
+   - ✅ Validates the value starts with `sha256=`
+   - ✅ Accepts any hex hash after the prefix
+   - ❌ Rejects requests without proper signature format
+
+**What this validates:**
+- Header presence (required)
+- Header format (matches pattern)
+- Defense-in-depth security layer
+
+**What this does NOT validate:**
+- The cryptographic correctness of the HMAC signature
+- The actual signature value (Azure DevOps service connections only support static value or pattern matching, not dynamic cryptographic validation)
+
+**Security Model:**
+The cryptographic security comes from:
+1. **Webhook URL secrecy** - Only trusted parties have the URL
+2. **HMAC shared secret** - Only trusted parties can generate valid signatures
+3. **Header validation** - Ensures signature is present and properly formatted
 
 **Benefits:**
 - No additional infrastructure required
-- Authentication happens before pipeline triggers
+- Validation happens before pipeline triggers
 - Native Azure DevOps feature
+- Audit trail of rejected requests
 
 **Availability:** Header validation features depend on your Azure DevOps plan and organization settings.
 

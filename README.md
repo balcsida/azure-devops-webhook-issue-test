@@ -38,9 +38,11 @@ returned — the request is silently dropped.
    - Name: `DeploymentNotificationsWebHookConnection`
    - **Webhook Name**: Choose a unique name (this appears in the webhook URL)
    - **Secret**: Leave empty (signature validation is done via headers)
-   - **HTTP Headers** (optional but recommended):
-     - Add header validation if your Azure DevOps subscription supports it
-     - This provides defense-in-depth with HMAC signatures
+   - **HTTP Headers** (RECOMMENDED):
+     - Header name: `X-Hub-Signature-256`
+     - Header value: `sha256=*`
+     - Mark as Required
+     - This validates all requests have a properly formatted HMAC signature
    - Click **Save**
 
 2. **Create a new pipeline** pointing at

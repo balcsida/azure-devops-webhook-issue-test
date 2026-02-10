@@ -5,10 +5,11 @@
 # Setup prerequisites:
 #   1. Create an "Incoming Webhook" service connection in Azure DevOps:
 #      - Name: "DeploymentNotificationsWebHookConnection"
-#      - Configure HTTP headers for signature verification:
+#      - Configure HTTP header validation (REQUIRED):
 #        • Header name: X-Hub-Signature-256
-#        • Header value: (leave empty - will be validated against signature)
-#      - Optionally add HTTP basic authentication for additional security
+#        • Header value: sha256=*
+#        • Mark as Required
+#      This validates that all requests include a properly formatted HMAC signature.
 #   2. Point this pipeline YAML as the pipeline definition.
 #   3. The webhook expects a JSON body with a "name" field matching "qa-approval".
 #   4. All webhook requests must include X-Hub-Signature-256 header with HMAC-SHA256 signature.
